@@ -1,0 +1,9 @@
+{
+  "name": "banaao-monorepo",
+  "private": true,
+  "devDependencies": {
+    "@types/node": "^26.3.0",
+    "msw": "^2.15.0",
+    "vitest": "^4.1.11"
+  }
+}
