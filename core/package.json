@@ -1,16 +1,15 @@
 {
   "name": "@banaao/core",
   "version": "1.0.0",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "scripts": {
-    "build": "tsc"
-  },
-  "dependencies": {
-    "zod": "^4.4.3"
+    "build": "tsc",
+    "test": "vitest run --exclude \"**/dist/**\""
   },
   "devDependencies": {
-    "msw": "^2.15.0",
-    "vitest": "^4.1.11"
+    "typescript": "^5.0.0",
+    "vitest": "^1.0.0"
   }
 }
