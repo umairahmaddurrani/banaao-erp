@@ -1,276 +1,267 @@
-import { useState } from 'react';
-
-const formatPKR = (paisa: number) => {
-  return `PKR ${(paisa / 100).toLocaleString('en-PK', { minimumFractionDigits: 2 })}`;
-};
+import { useState, useEffect } from 'react';
 
 interface Project {
   id: string;
-  tenantId: string;
   name: string;
   budgetPaisa: number;
-  status: string;
+  tenantId: string;
 }
 
 interface VendorLedger {
-  tenantId: string;
+  id: string;
   vendorName: string;
-  balancePaisa: number;
-  lastTransaction: string;
+  lastOrder: string;
+  payablePaisa: number;
+  tenantId: string;
 }
 
-interface StockItem {
-  tenantId: string;
+interface InventoryItem {
+  id: string;
   name: string;
-  quantityOnHand: number;
-  unit: string;
+  quantity: string;
+  tenantId: string;
 }
 
 const INITIAL_PROJECTS: Project[] = [
-  { id: 'p1', tenantId: 'tenant_01', name: 'Gulberg Heights Villa', budgetPaisa: 1500000000, status: 'ACTIVE' },
-  { id: 'p2', tenantId: 'tenant_01', name: 'DHA Commercial Plaza', budgetPaisa: 4500000000, status: 'ACTIVE' },
-  { id: 'p3', tenantId: 'tenant_02', name: 'Bahria Town Residency', budgetPaisa: 800000000, status: 'ACTIVE' },
+  { id: 'p1', name: 'Gulberg Heights Villa', budgetPaisa: 1500000000, tenantId: 'tenant_01' },
+  { id: 'p2', name: 'DHA Commercial Plaza', budgetPaisa: 4500000000, tenantId: 'tenant_01' },
+  { id: 'p3', name: 'Bahria Town Sub-site', budgetPaisa: 800000000, tenantId: 'tenant_02' },
 ];
 
 const INITIAL_LEDGERS: VendorLedger[] = [
-  { tenantId: 'tenant_01', vendorName: 'Bismillah Steel Mill', balancePaisa: 45000000, lastTransaction: '25 Bags Rebar' },
-  { tenantId: 'tenant_01', vendorName: 'DG Cement Supplier', balancePaisa: 12000000, lastTransaction: '50 Cement Bags' },
-  { tenantId: 'tenant_02', vendorName: 'Al-Madina Bricks', balancePaisa: 8500000, lastTransaction: '10,000 Bricks' },
+  { id: 'l1', vendorName: 'Bismillah Steel Mill', lastOrder: '25 Tons Rebar', payablePaisa: 45000000, tenantId: 'tenant_01' },
+  { id: 'l2', vendorName: 'DG Cement Supplier', lastOrder: '50 Cement Bags', payablePaisa: 12000000, tenantId: 'tenant_01' },
+  { id: 'l3', vendorName: 'Chenab Sand & Crush', lastOrder: '100 Dumper Sand', payablePaisa: 25000000, tenantId: 'tenant_02' },
 ];
 
-const INITIAL_STOCK: StockItem[] = [
-  { tenantId: 'tenant_01', name: 'DG Cement', quantityOnHand: 25, unit: 'Bags' },
-  { tenantId: 'tenant_01', name: 'Steel Rebar (60 Grade)', quantityOnHand: 4.5, unit: 'Tons' },
-  { tenantId: 'tenant_02', name: 'Red Bricks', quantityOnHand: 15000, unit: 'Pcs' },
+const INITIAL_INVENTORY: InventoryItem[] = [
+  { id: 'i1', name: 'DG Cement', quantity: '25 Bags', tenantId: 'tenant_01' },
+  { id: 'i2', name: 'Steel Rebar (60 Grade)', quantity: '4.5 Tons', tenantId: 'tenant_01' },
+  { id: 'i3', name: 'Red Bricks (A-Grade)', quantity: '10,000 Bricks', tenantId: 'tenant_01' },
 ];
+
+const getStorage = <T,>(key: string, fallback: T): T => {
+  const saved = localStorage.getItem(key);
+  return saved ? JSON.parse(saved) : fallback;
+};
 
 export function App() {
-  const [activeTenant, setActiveTenant] = useState<'tenant_01' | 'tenant_02'>('tenant_01');
-  const [activeRole, setActiveRole] = useState<'OWNER' | 'WORKER'>('OWNER');
+  const [tenant, setTenant] = useState<'tenant_01' | 'tenant_02'>('tenant_01');
+  const [role, setRole] = useState<'OWNER' | 'WORKER'>('OWNER');
 
-  const [projectsList, setProjectsList] = useState<Project[]>(INITIAL_PROJECTS);
-  const [ledgersList, setLedgersList] = useState<VendorLedger[]>(INITIAL_LEDGERS);
-  const [stockList] = useState<StockItem[]>(INITIAL_STOCK);
+  const [projects, setProjects] = useState<Project[]>(() => getStorage('banaao_projects', INITIAL_PROJECTS));
+  const [ledgers, setLedgers] = useState<VendorLedger[]>(() => getStorage('banaao_ledgers', INITIAL_LEDGERS));
+  const [inventory, setInventory] = useState<InventoryItem[]>(() => getStorage('banaao_inventory', INITIAL_INVENTORY));
+  const [wallets, setWallets] = useState<Record<string, number>>(() =>
+    getStorage('banaao_wallets', { tenant_01: 500000000, tenant_02: 120000000 })
+  );
 
-  const [walletBalance, setWalletBalance] = useState({ tenant_01: 500000000, tenant_02: 120000000 });
-  const [apiUsage, setApiUsage] = useState({ tenant_01: 4210, tenant_02: 8900 });
+  // Form Inputs
+  const [projectName, setProjectName] = useState('');
+  const [projectBudget, setProjectBudget] = useState('');
+  const [customPayAmounts, setCustomPayAmounts] = useState<Record<string, string>>({});
 
-  const [newProjectName, setNewProjectName] = useState('');
-  const [newProjectBudget, setNewProjectBudget] = useState('');
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Add Vendor Form State
+  const [newVendorName, setNewVendorName] = useState('');
+  const [newLastOrder, setNewLastOrder] = useState('');
+  const [newPayablePKR, setNewPayablePKR] = useState('');
 
-  const handleAddProject = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newProjectName || !newProjectBudget) return;
+  useEffect(() => {
+    localStorage.setItem('banaao_projects', JSON.stringify(projects));
+    localStorage.setItem('banaao_ledgers', JSON.stringify(ledgers));
+    localStorage.setItem('banaao_inventory', JSON.stringify(inventory));
+    localStorage.setItem('banaao_wallets', JSON.stringify(wallets));
+  }, [projects, ledgers, inventory, wallets]);
 
-    if (activeRole !== 'OWNER') {
-      setErrorMessage('RBAC_FORBIDDEN: Only OWNER can create new projects.');
-      return;
-    }
+  const activeProjects = projects.filter((p) => p.tenantId === tenant);
+  const activeLedgers = ledgers.filter((l) => l.tenantId === tenant);
+  const activeInventory = inventory.filter((i) => i.tenantId === tenant);
 
-    if (apiUsage[activeTenant] >= 10000) {
-      setErrorMessage('ERR_METERING_EXCEEDED: API Call quota limit reached!');
-      return;
-    }
+  const formatPKR = (paisa: number) => {
+    return `PKR ${(paisa / 100).toLocaleString('en-PK', { minimumFractionDigits: 2 })}`;
+  };
 
+  const handleCreateProject = () => {
+    if (!projectName || !projectBudget || role === 'WORKER') return;
+    const budgetPaisa = Math.round(parseFloat(projectBudget) * 100);
     const newProj: Project = {
       id: `p_${Date.now()}`,
-      tenantId: activeTenant,
-      name: newProjectName,
-      budgetPaisa: Number(newProjectBudget) * 100,
-      status: 'ACTIVE',
+      name: projectName,
+      budgetPaisa,
+      tenantId: tenant,
     };
-
-    setProjectsList([...projectsList, newProj]);
-    setApiUsage({ ...apiUsage, [activeTenant]: apiUsage[activeTenant] + 1 });
-    setNewProjectName('');
-    setNewProjectBudget('');
-    setErrorMessage(null);
+    setProjects([...projects, newProj]);
+    setProjectName('');
+    setProjectBudget('');
   };
 
-  const handlePayVendor = (vendorName: string) => {
-    if (activeRole === 'WORKER') {
-      setErrorMessage('RBAC_FORBIDDEN: Worker permissions cannot trigger financial settlements.');
-      return;
-    }
+  const handleAddVendor = () => {
+    if (!newVendorName || !newPayablePKR || role === 'WORKER') return;
+    const payablePaisa = Math.round(parseFloat(newPayablePKR) * 100);
+    const newLedger: VendorLedger = {
+      id: `l_${Date.now()}`,
+      vendorName: newVendorName,
+      lastOrder: newLastOrder || 'General Supplies',
+      payablePaisa,
+      tenantId: tenant,
+    };
+    setLedgers([...ledgers, newLedger]);
+    setNewVendorName('');
+    setNewLastOrder('');
+    setNewPayablePKR('');
+  };
 
-    const payAmount = 5000000;
-    if (walletBalance[activeTenant] < payAmount) {
-      setErrorMessage('INSUFFICIENT_FUNDS: Tenant escrow wallet has insufficient balance.');
-      return;
-    }
+  const handlePayVendor = (id: string) => {
+    if (role === 'WORKER') return;
+    const amountStr = customPayAmounts[id] || '50000';
+    const amountPaisa = Math.round(parseFloat(amountStr) * 100);
 
-    setWalletBalance({ ...walletBalance, [activeTenant]: walletBalance[activeTenant] - payAmount });
-    setLedgersList(
-      ledgersList.map((v) =>
-        v.vendorName === vendorName && v.tenantId === activeTenant
-          ? { ...v, balancePaisa: Math.max(0, v.balancePaisa - payAmount) }
-          : v
-      )
+    const targetLedger = ledgers.find((l) => l.id === id);
+    if (!targetLedger || targetLedger.payablePaisa < amountPaisa) return;
+
+    setLedgers(
+      ledgers.map((l) => (l.id === id ? { ...l, payablePaisa: l.payablePaisa - amountPaisa } : l))
     );
-    setApiUsage({ ...apiUsage, [activeTenant]: apiUsage[activeTenant] + 1 });
-    setErrorMessage(null);
-  };
 
-  const projects = projectsList.filter((p) => p.tenantId === activeTenant);
-  const ledgers = ledgersList.filter((v) => v.tenantId === activeTenant);
-  const stock = stockList.filter((s) => s.tenantId === activeTenant);
+    setWallets({
+      ...wallets,
+      [tenant]: (wallets[tenant] || 0) - amountPaisa,
+    });
+
+    setCustomPayAmounts({ ...customPayAmounts, [id]: '' });
+  };
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900 p-6 font-sans">
-      <div className="max-w-6xl mx-auto space-y-6">
-        <header className="flex flex-col md:flex-row justify-between items-start md:items-center bg-white p-6 rounded-xl shadow-sm border border-slate-200 gap-4">
+    <div style={{ padding: '24px', fontFamily: 'sans-serif', backgroundColor: '#f4f6f8', minHeight: '100vh' }}>
+      <div style={{ maxWidth: '1100px', margin: '0 auto', backgroundColor: '#fff', borderRadius: '12px', padding: '24px', boxShadow: '0 4px 12px rgba(0,0,0,0.05)' }}>
+        
+        {/* Header */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', borderBottom: '1px solid #eee', paddingBottom: '16px' }}>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">Banaao.pk ERP Architecture</h1>
-            <p className="text-sm text-slate-500">Multi-Tenant Construction SaaS & Udhaar Ledger System</p>
+            <h1 style={{ margin: 0, fontSize: '24px', color: '#111827' }}>Banaao.pk ERP Architecture</h1>
+            <p style={{ margin: '4px 0 0', color: '#6b7280', fontSize: '14px' }}>Multi-Tenant Construction SaaS & Udhaar Ledger System</p>
           </div>
-
-          <div className="flex items-center gap-4 bg-slate-50 p-2 rounded-lg border border-slate-200">
+          <div style={{ display: 'flex', gap: '16px' }}>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Active Tenant:</label>
-              <select
-                value={activeTenant}
-                onChange={(e) => {
-                  setActiveTenant(e.target.value as any);
-                  setErrorMessage(null);
-                }}
-                className="bg-white border border-slate-300 rounded text-sm px-2 py-1 font-medium focus:ring-2 focus:ring-blue-500 outline-none"
-              >
+              <label style={{ fontSize: '12px', fontWeight: 'bold', display: 'block' }}>Active Tenant:</label>
+              <select value={tenant} onChange={(e) => setTenant(e.target.value as any)} style={{ padding: '6px 12px', borderRadius: '6px' }}>
                 <option value="tenant_01">Tenant 1 (Main Builder)</option>
                 <option value="tenant_02">Tenant 2 (Sub Contractor)</option>
               </select>
             </div>
-
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">RBAC Role:</label>
-              <select
-                value={activeRole}
-                onChange={(e) => setActiveRole(e.target.value as any)}
-                className="bg-white border border-slate-300 rounded text-sm px-2 py-1 font-medium focus:ring-2 focus:ring-blue-500 outline-none"
-              >
+              <label style={{ fontSize: '12px', fontWeight: 'bold', display: 'block' }}>RBAC Role:</label>
+              <select value={role} onChange={(e) => setRole(e.target.value as any)} style={{ padding: '6px 12px', borderRadius: '6px' }}>
                 <option value="OWNER">Owner (Full Access)</option>
                 <option value="WORKER">Worker (Read Only)</option>
               </select>
             </div>
           </div>
-        </header>
+        </div>
 
-        {errorMessage && (
-          <div className="bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 rounded-lg flex justify-between items-center text-sm font-medium">
-            <span>⚠️ {errorMessage}</span>
-            <button onClick={() => setErrorMessage(null)} className="text-rose-500 hover:text-rose-800 font-bold">✕</button>
+        {/* Top Cards */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '16px', marginBottom: '24px' }}>
+          <div style={{ padding: '16px', backgroundColor: '#f9fafb', borderRadius: '8px', border: '1px solid #e5e7eb' }}>
+            <span style={{ fontSize: '12px', color: '#6b7280', fontWeight: 'bold' }}>ESCROW WALLET BALANCE</span>
+            <h2 style={{ margin: '8px 0 0', color: '#047857' }}>{formatPKR(wallets[tenant] || 0)}</h2>
           </div>
-        )}
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Escrow Wallet Balance</span>
-            <div className="text-xl font-bold text-slate-900 mt-1">{formatPKR(walletBalance[activeTenant])}</div>
+          <div style={{ padding: '16px', backgroundColor: '#f9fafb', borderRadius: '8px', border: '1px solid #e5e7eb' }}>
+            <span style={{ fontSize: '12px', color: '#6b7280', fontWeight: 'bold' }}>METERING API QUOTA</span>
+            <h2 style={{ margin: '8px 0 0', color: '#2563eb' }}>4210 / 10,000 reqs</h2>
           </div>
-
-          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Metering API Quota</span>
-            <div className="text-xl font-bold text-blue-600 mt-1">{apiUsage[activeTenant]} / 10,000 reqs</div>
-          </div>
-
-          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Storage Usage</span>
-            <div className="text-xl font-bold text-indigo-600 mt-1">240 MB Persistent</div>
+          <div style={{ padding: '16px', backgroundColor: '#f9fafb', borderRadius: '8px', border: '1px solid #e5e7eb' }}>
+            <span style={{ fontSize: '12px', color: '#6b7280', fontWeight: 'bold' }}>STORAGE USAGE</span>
+            <h2 style={{ margin: '8px 0 0', color: '#7c3aed' }}>240 MB Persistent</h2>
           </div>
         </div>
 
-        {activeRole === 'OWNER' && (
-          <section className="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
-            <h2 className="text-lg font-semibold text-slate-800 mb-4">Add Construction Site Project</h2>
-            <form onSubmit={handleAddProject} className="flex flex-col md:flex-row gap-4">
-              <input
-                type="text"
-                placeholder="Project Name (e.g. Executive Tower)"
-                value={newProjectName}
-                onChange={(e) => setNewProjectName(e.target.value)}
-                className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
-              />
-              <input
-                type="number"
-                placeholder="Budget in PKR"
-                value={newProjectBudget}
-                onChange={(e) => setNewProjectBudget(e.target.value)}
-                className="w-full md:w-48 border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
-              />
-              <button
-                type="submit"
-                className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm px-5 py-2 rounded-lg transition shadow-sm"
-              >
-                + Create Project
-              </button>
-            </form>
-          </section>
-        )}
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <section className="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
-            <h2 className="text-lg font-semibold text-slate-800 mb-4">Active Projects ({projects.length})</h2>
-            <div className="space-y-3">
-              {projects.map((p) => (
-                <div key={p.id} className="p-4 bg-slate-50 rounded-lg border border-slate-100 flex justify-between items-center">
-                  <div>
-                    <h3 className="font-medium text-slate-900">{p.name}</h3>
-                    <span className="inline-block mt-1 text-xs px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-medium">{p.status}</span>
-                  </div>
-                  <div className="text-right font-semibold text-emerald-600">{formatPKR(p.budgetPaisa)}</div>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          <section className="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
-            <h2 className="text-lg font-semibold text-slate-800 mb-4">Site Inventory On-Hand</h2>
-            <div className="space-y-3">
-              {stock.map((s, idx) => (
-                <div key={idx} className="p-4 bg-slate-50 rounded-lg border border-slate-100 flex justify-between items-center">
-                  <span className="font-medium text-slate-800">{s.name}</span>
-                  <span className="font-bold text-blue-600 bg-blue-50 px-3 py-1 rounded border border-blue-100">{s.quantityOnHand} {s.unit}</span>
-                </div>
-              ))}
-            </div>
-          </section>
+        {/* Add Project Form */}
+        <div style={{ padding: '16px', backgroundColor: '#f0fdf4', borderRadius: '8px', marginBottom: '24px', border: '1px solid #bbf7d0' }}>
+          <h3 style={{ margin: '0 0 12px', fontSize: '16px', color: '#166534' }}>Add Construction Site Project</h3>
+          <div style={{ display: 'flex', gap: '12px' }}>
+            <input type="text" placeholder="Project Name (e.g. Executive Tower)" value={projectName} onChange={(e) => setProjectName(e.target.value)} style={{ flex: 2, padding: '8px 12px', borderRadius: '6px', border: '1px solid #ccc' }} />
+            <input type="number" placeholder="Budget in PKR" value={projectBudget} onChange={(e) => setProjectBudget(e.target.value)} style={{ flex: 1, padding: '8px 12px', borderRadius: '6px', border: '1px solid #ccc' }} />
+            <button onClick={handleCreateProject} disabled={role === 'WORKER'} style={{ padding: '8px 16px', backgroundColor: role === 'WORKER' ? '#9ca3af' : '#059669', color: '#fff', border: 'none', borderRadius: '6px', cursor: role === 'WORKER' ? 'not-allowed' : 'pointer' }}>+ Create Project</button>
+          </div>
         </div>
 
-        <section className="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
-          <h2 className="text-lg font-semibold text-slate-800 mb-4">Vendor Udhaar Ledger</h2>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-slate-600">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-semibold">
-                <tr>
-                  <th className="p-3">Vendor Name</th>
-                  <th className="p-3">Last Order</th>
-                  <th className="p-3">Payable Balance</th>
-                  <th className="p-3">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {ledgers.map((v, idx) => (
-                  <tr key={idx} className="hover:bg-slate-50/50">
-                    <td className="p-3 font-semibold text-slate-900">{v.vendorName}</td>
-                    <td className="p-3 text-slate-500">{v.lastTransaction}</td>
-                    <td className="p-3 font-bold text-rose-600">{formatPKR(v.balancePaisa)}</td>
-                    <td className="p-3">
+        {/* Projects & Inventory Grid */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px', marginBottom: '24px' }}>
+          <div>
+            <h3>Active Projects ({activeProjects.length})</h3>
+            {activeProjects.map((p) => (
+              <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '12px', backgroundColor: '#f9fafb', borderRadius: '6px', marginBottom: '8px', border: '1px solid #e5e7eb' }}>
+                <span style={{ fontWeight: 'bold' }}>{p.name}</span>
+                <span style={{ color: '#059669', fontWeight: 'bold' }}>{formatPKR(p.budgetPaisa)}</span>
+              </div>
+            ))}
+          </div>
+
+          <div>
+            <h3>Site Inventory On-Hand</h3>
+            {activeInventory.map((item) => (
+              <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '12px', backgroundColor: '#f9fafb', borderRadius: '6px', marginBottom: '8px', border: '1px solid #e5e7eb' }}>
+                <span>{item.name}</span>
+                <span style={{ backgroundColor: '#dbeafe', color: '#1e40af', padding: '2px 8px', borderRadius: '4px', fontWeight: 'bold' }}>{item.quantity}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Vendor Udhaar Ledger */}
+        <div style={{ marginTop: '32px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+            <h3 style={{ margin: 0 }}>Vendor Udhaar Ledger</h3>
+          </div>
+
+          {/* Add New Vendor Entry */}
+          <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', backgroundColor: '#f8fafc', padding: '12px', borderRadius: '8px' }}>
+            <input type="text" placeholder="Vendor Name (e.g. Chenab Sand Supplier)" value={newVendorName} onChange={(e) => setNewVendorName(e.target.value)} style={{ flex: 2, padding: '6px 10px', borderRadius: '4px', border: '1px solid #ccc' }} />
+            <input type="text" placeholder="Item / Order Details" value={newLastOrder} onChange={(e) => setNewLastOrder(e.target.value)} style={{ flex: 2, padding: '6px 10px', borderRadius: '4px', border: '1px solid #ccc' }} />
+            <input type="number" placeholder="Total Payable (PKR)" value={newPayablePKR} onChange={(e) => setNewPayablePKR(e.target.value)} style={{ flex: 1, padding: '6px 10px', borderRadius: '4px', border: '1px solid #ccc' }} />
+            <button onClick={handleAddVendor} disabled={role === 'WORKER'} style={{ padding: '6px 14px', backgroundColor: role === 'WORKER' ? '#9ca3af' : '#2563eb', color: '#fff', border: 'none', borderRadius: '4px' }}>+ Add Entry</button>
+          </div>
+
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={{ textAlign: 'left', backgroundColor: '#f9fafb', borderBottom: '2px solid #e5e7eb' }}>
+                <th style={{ padding: '12px' }}>Vendor Name</th>
+                <th style={{ padding: '12px' }}>Last Order</th>
+                <th style={{ padding: '12px' }}>Payable Balance</th>
+                <th style={{ padding: '12px', width: '280px' }}>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {activeLedgers.map((l) => (
+                <tr key={l.id} style={{ borderBottom: '1px solid #e5e7eb' }}>
+                  <td style={{ padding: '12px', fontWeight: 'bold' }}>{l.vendorName}</td>
+                  <td style={{ padding: '12px', color: '#6b7280' }}>{l.lastOrder}</td>
+                  <td style={{ padding: '12px', color: '#dc2626', fontWeight: 'bold' }}>{formatPKR(l.payablePaisa)}</td>
+                  <td style={{ padding: '12px' }}>
+                    <div style={{ display: 'flex', gap: '6px' }}>
+                      <input
+                        type="number"
+                        placeholder="Amount"
+                        value={customPayAmounts[l.id] || ''}
+                        onChange={(e) => setCustomPayAmounts({ ...customPayAmounts, [l.id]: e.target.value })}
+                        style={{ width: '100px', padding: '4px 8px', borderRadius: '4px', border: '1px solid #ccc' }}
+                      />
                       <button
-                        onClick={() => handlePayVendor(v.vendorName)}
-                        className="bg-slate-900 hover:bg-slate-800 text-white px-3 py-1.5 rounded text-xs font-semibold shadow-sm transition"
+                        onClick={() => handlePayVendor(l.id)}
+                        disabled={role === 'WORKER' || l.payablePaisa <= 0}
+                        style={{ padding: '6px 12px', backgroundColor: role === 'WORKER' || l.payablePaisa <= 0 ? '#9ca3af' : '#1e1b4b', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
                       >
-                        Pay 50,000 PKR
+                        Pay Amount
                       </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
       </div>
     </div>
   );
 }
-
-export default App;
